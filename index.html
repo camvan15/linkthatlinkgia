@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Kéo Thả: Phân Loại Link Thật Giả</title>
+    <!-- Tải Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Thiết lập cấu hình Tailwind để dùng font Inter -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        'safe-green': '#10b981', // emerald-500
+                        'fake-red': '#ef4444',   // red-500
+                        'primary-blue': '#3b82f6', // blue-500
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom styles for drag-and-drop */
+        .link-item {
+            cursor: grab;
+            transition: all 0.2s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+        }
+        .link-item:active {
+            cursor: grabbing;
+            opacity: 0.8;
+            transform: scale(1.05);
+        }
+        .drop-zone {
+            min-height: 400px;
+            padding: 1rem;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        /* Style when dragging over a drop zone */
+        .drop-zone.drag-over {
+            background-color: #f0f9ff; /* light blue-50 */
+            border-color: #3b82f6; /* primary blue */
+            border-style: dashed;
+            border-width: 2px;
+        }
+        /* Hide the original list after moving items, but keep it available if needed */
+        #link-list {
+            min-height: 200px;
+        }
+        .correct-answer {
+            background-color: #ecfdf5; /* Green 50 */
+            border-left: 4px solid #059669; /* Green 600 */
+        }
+        .wrong-answer {
+            background-color: #fef2f2; /* Red 50 */
+            border-left: 4px solid #ef4444; /* Red 500 */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans min-h-screen p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto bg-white p-6 md:p-10 rounded-xl shadow-2xl">
+        <h1 class="text-3xl md:text-4xl font-bold text-center text-gray-800 mb-2">
+            🚨 Game Phân Loại Link Thật - Giả 🔒
+        </h1>
+        <p class="text-center text-gray-600 mb-8">
+            Kéo 15 đường link vào cột "Thật" hoặc "Giả" tương ứng.
+        </p>
+
+        <!-- Container for initial links (Draggable area) -->
+        <div id="link-list" class="bg-gray-50 p-4 rounded-lg border border-gray-200 mb-8 grid grid-cols-1 md:grid-cols-3 gap-3">
+            <h2 class="col-span-full text-lg font-semibold text-gray-700 mb-2">Đường Link Cần Phân Loại:</h2>
+            <!-- Links will be injected here by JavaScript -->
+        </div>
+
+        <!-- Drop Zones -->
+        <!-- Đã sửa: Thay lg:grid-cols-2 bằng md:grid-cols-2 để cột thật/giả cạnh nhau sớm hơn trên các màn hình trung bình -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <!-- Drop Zone for Genuine Links (Thật) -->
+            <div id="drop-genuine" class="drop-zone border-2 border-safe-green rounded-xl bg-safe-green/10 shadow-lg"
+                 ondragover="allowDrop(event)" ondrop="drop(event, true)" ondragleave="dragLeave(event)">
+                <h3 class="text-2xl font-bold text-safe-green text-center p-3 mb-4 border-b border-safe-green/30">
+                    ✅ LINK THẬT (GENUINE)
+                </h3>
+                <p id="genuine-placeholder" class="text-gray-500 text-center text-sm italic mt-4">
+                    Kéo các link an toàn vào đây.
+                </p>
+            </div>
+
+            <!-- Drop Zone for Fake/Phishing Links (Giả) -->
+            <div id="drop-fake" class="drop-zone border-2 border-fake-red rounded-xl bg-fake-red/10 shadow-lg"
+                 ondragover="allowDrop(event)" ondrop="drop(event, false)" ondragleave="dragLeave(event)">
+                <h3 class="text-2xl font-bold text-fake-red text-center p-3 mb-4 border-b border-fake-red/30">
+                    ⚠️ LINK GIẢ (FAKE/PHISHING)
+                </h3>
+                <p id="fake-placeholder" class="text-gray-500 text-center text-sm italic mt-4">
+                    Kéo các link lừa đảo vào đây.
+                </p>
+            </div>
+        </div>
+
+        <!-- Action Button -->
+        <div class="text-center mb-10">
+            <button onclick="checkAnswers()" id="check-btn"
+                    class="px-8 py-3 bg-primary-blue text-white font-semibold rounded-full shadow-lg hover:bg-blue-600 transition duration-300 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed">
+                Kiểm Tra Đáp Án
+            </button>
+        </div>
+
+        <!-- Results and Explanations Area -->
+        <div id="results-area" class="mt-10 p-6 md:p-8 bg-gray-50 rounded-xl shadow-inner hidden">
+            <h2 class="text-3xl font-bold text-center text-gray-800 mb-6">Kết Quả và Giải Thích</h2>
+            <div id="score-display" class="text-center text-2xl font-bold mb-8 p-4 rounded-lg bg-yellow-100 border border-yellow-300">
+                <!-- Score will be displayed here -->
+            </div>
+
+            <div id="explanations-list" class="space-y-4">
+                <!-- Detailed explanations will be displayed here -->
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Data structure for the game
+        const linksData = [
+            { id: 1, url: 'https://www.google.com/search?q=gemini', isGenuine: true, explanation: 'Link Thật: Tên miền chính xác (google.com), sử dụng HTTPS.' },
+            { id: 2, url: 'https://login.amazon-secure.cc/verify', isGenuine: false, explanation: 'Link Giả: Tên miền sai (amazon-secure.cc thay vì amazon.com), sử dụng TLD lạ (.cc) và có dấu gạch ngang bất thường.' },
+            { id: 3, url: 'https://secure.paypal.com/myaccount', isGenuine: true, explanation: 'Link Thật: Tên miền chính xác (paypal.com) với subdomain secure, sử dụng HTTPS.' },
+            { id: 4, url: 'http://micros0ft.com/update-security', isGenuine: false, explanation: 'Link Giả: Thiếu HTTPS (http), tên miền có lỗi chính tả (micros0ft thay vì microsoft).' },
+            { id: 5, url: 'https://support.microsoft.com/en-us/office', isGenuine: true, explanation: 'Link Thật: Tên miền hỗ trợ chính thức (microsoft.com), sử dụng HTTPS.' },
+            { id: 6, url: 'https://app1e.com-support.com/reset', isGenuine: false, explanation: 'Link Giả: Tên miền chính là com-support.com, "app1e" chỉ là subdomain và có lỗi chính tả (số 1 thay chữ L).' },
+            { id: 7, url: 'https://facebook.com/login_check', isGenuine: true, explanation: 'Link Thật: Tên miền chính xác (facebook.com), sử dụng HTTPS.' },
+            { id: 8, url: 'https://www.wells-fargo-banking.net/sign-in', isGenuine: false, explanation: 'Link Giả: Dùng TLD sai (.net) và có quá nhiều dấu gạch ngang bất thường để giả mạo.' },
+            { id: 9, url: 'https://cdn.openai.com/models/gpt-4o.pdf', isGenuine: true, explanation: 'Link Thật: Tên miền chính xác (openai.com) và dùng cho CDN, sử dụng HTTPS.' },
+            { id: 10, url: 'https://bankofamerica.co.loan.biz/login', isGenuine: false, explanation: 'Link Giả: Tên miền chính là .biz, phần bankofamerica.co.loan chỉ là subdomain lừa đảo.' },
+            { id: 11, url: 'https://instagram.profile-verify.xyz/login', isGenuine: false, explanation: 'Link Giả: Tên miền chính là .xyz, instagram.profile-verify là subdomain lừa đảo.' },
+            { id: 12, url: 'https://help.netflix.com/latest', isGenuine: true, explanation: 'Link Thật: Tên miền hỗ trợ chính thức (netflix.com), sử dụng HTTPS.' },
+            { id: 13, url: 'http://get-your-prize.click/claim', isGenuine: false, explanation: 'Link Giả: Không dùng HTTPS (http) và tên miền rất đáng ngờ, cố gắng câu dẫn người dùng.' },
+            { id: 14, url: 'https://google.net/account/recovery', isGenuine: false, explanation: 'Link Giả: Dùng TLD sai (.net thay vì .com), cố gắng mạo danh thương hiệu lớn.' },
+            { id: 15, url: 'https://appleid.apple.com/account', isGenuine: true, explanation: 'Link Thật: Tên miền chính xác (apple.com) với subdomain appleid, sử dụng HTTPS.' },
+        ];
+
+        // --- Firebase/Firestore (Required for Canvas environment, though not strictly needed for this simple single-user game) ---
+        // Since this app doesn't require persistence or multi-user features, 
+        // we'll keep the logic local, but include the necessary setup structure 
+        // as mandated by the environment.
+
+        let db, auth, userId;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // This setup is included for compliance but no Firestore operations are performed
+        // as the game state is local.
+        
+        // This is a placeholder section. If we were building a multi-player app, 
+        // the linksData, current state, and score would be saved here.
+        
+        // End of Firebase Placeholder
+
+        // --- Drag and Drop Logic ---
+
+        function initLinks() {
+            const linkList = document.getElementById('link-list');
+            // Remove the heading before injecting items
+            linkList.innerHTML = '<h2 class="col-span-full text-lg font-semibold text-gray-700 mb-2">Đường Link Cần Phân Loại (Kéo và Thả):</h2>';
+
+            linksData.forEach(link => {
+                const item = document.createElement('div');
+                item.className = 'link-item p-3 bg-white border border-gray-300 rounded-lg text-sm text-gray-800 truncate hover:bg-gray-50';
+                item.setAttribute('draggable', true);
+                item.setAttribute('id', `link-${link.id}`);
+                item.textContent = link.url;
+                item.dataset.isGenuine = link.isGenuine;
+                item.dataset.explanation = link.explanation;
+
+                // Add drag start listener
+                item.addEventListener('dragstart', dragStart);
+
+                linkList.appendChild(item);
+            });
+            updatePlaceholders();
+        }
+
+        function dragStart(event) {
+            // Set the data to be dragged (the element's ID)
+            event.dataTransfer.setData('text/plain', event.target.id);
+            // Add a class for visual feedback (optional)
+            setTimeout(() => {
+                event.target.classList.add('opacity-50');
+            }, 0);
+        }
+
+        function allowDrop(event) {
+            event.preventDefault(); // Necessary to allow dropping
+            event.currentTarget.classList.add('drag-over');
+        }
+
+        function dragLeave(event) {
+            // Remove the visual feedback class
+            event.currentTarget.classList.remove('drag-over');
+        }
+
+        function drop(event, isGenuineDropZone) {
+            event.preventDefault();
+            event.currentTarget.classList.remove('drag-over');
+
+            const id = event.dataTransfer.getData('text/plain');
+            const draggableElement = document.getElementById(id);
+
+            // Reset opacity immediately after dropping or when drag ends
+            draggableElement.classList.remove('opacity-50');
+
+            // Find the correct drop zone container
+            const dropZone = event.currentTarget;
+
+            // Append the dragged element to the drop zone
+            if (dropZone.id === 'drop-genuine' || dropZone.id === 'drop-fake') {
+                dropZone.appendChild(draggableElement);
+                // Mark which zone the user placed it in
+                draggableElement.dataset.userGuess = isGenuineDropZone;
+            }
+            updatePlaceholders();
+        }
+
+        function updatePlaceholders() {
+            const genuineDropZone = document.getElementById('drop-genuine');
+            const fakeDropZone = document.getElementById('drop-fake');
+            const genuinePlaceholder = document.getElementById('genuine-placeholder');
+            const fakePlaceholder = document.getElementById('fake-placeholder');
+
+            // Check if there are any non-placeholder children
+            if (genuineDropZone.querySelectorAll('.link-item').length > 0) {
+                genuinePlaceholder.classList.add('hidden');
+            } else {
+                genuinePlaceholder.classList.remove('hidden');
+            }
+
+            if (fakeDropZone.querySelectorAll('.link-item').length > 0) {
+                fakePlaceholder.classList.add('hidden');
+            } else {
+                fakePlaceholder.classList.remove('hidden');
+            }
+        }
+
+
+        function checkAnswers() {
+            const allItems = linksData.map(link => document.getElementById(`link-${link.id}`));
+            const resultsArea = document.getElementById('results-area');
+            const explanationsList = document.getElementById('explanations-list');
+            const scoreDisplay = document.getElementById('score-display');
+            const linkList = document.getElementById('link-list');
+            let score = 0;
+            const totalLinks = linksData.length;
+
+            // 1. Check if all links have been placed
+            if (allItems.some(item => !item || item.parentElement.id === 'link-list')) {
+                // Use a custom message box instead of alert()
+                alertMessage('Vui lòng kéo tất cả 15 đường link vào hai cột Thật hoặc Giả trước khi kiểm tra!', 'bg-yellow-100 text-yellow-800 border-yellow-300');
+                return;
+            }
+
+            explanationsList.innerHTML = ''; // Clear previous results
+
+            allItems.forEach(item => {
+                // User guess is a string ('true' or 'false'), convert to boolean
+                const userGuess = item.dataset.userGuess === 'true';
+                // Correct answer is stored as a string, convert to boolean
+                const isGenuineCorrect = item.dataset.isGenuine === 'true';
+                const explanationText = item.dataset.explanation;
+
+                let isCorrect = false;
+
+                // Check if the user's placement matches the correct type
+                if (userGuess === isGenuineCorrect) {
+                    isCorrect = true;
+                    score++;
+                }
+
+                // Prepare result display element
+                const resultItem = document.createElement('div');
+                const baseClass = 'p-4 rounded-lg shadow-sm transition duration-200';
+                
+                let icon = isCorrect ? '✅' : '❌';
+                let typeText = isGenuineCorrect ? 'LINK THẬT' : 'LINK GIẢ';
+                let correctnessText = isCorrect ? 'Đúng' : 'Sai';
+                
+                resultItem.className = isCorrect ? `${baseClass} correct-answer` : `${baseClass} wrong-answer`;
+                
+                resultItem.innerHTML = `
+                    <div class="flex items-start space-x-3">
+                        <span class="text-xl">${icon}</span>
+                        <div class="flex-1">
+                            <p class="font-mono font-semibold text-base mb-1">${item.textContent}</p>
+                            <p class="text-sm font-medium ${isCorrect ? 'text-green-700' : 'text-red-700'} mb-2">
+                                Bạn chọn: <span class="font-bold">${userGuess ? 'THẬT' : 'GIẢ'}</span> |
+                                Đáp án: <span class="font-bold">${typeText}</span> |
+                                Kết quả: <span class="font-bold">${correctnessText}</span>
+                            </p>
+                            <p class="text-gray-600 italic text-sm border-t pt-2 mt-2">
+                                <span class="font-semibold not-italic text-gray-700">Giải thích:</span> ${explanationText}
+                            </p>
+                        </div>
+                    </div>
+                `;
+
+                explanationsList.appendChild(resultItem);
+
+                // Highlight the link item in the drop zones based on correctness
+                item.classList.remove('bg-white', 'hover:bg-gray-50', 'border-gray-300');
+                if (isCorrect) {
+                    item.classList.add('bg-safe-green/20', 'border-safe-green');
+                } else {
+                    item.classList.add('bg-fake-red/20', 'border-fake-red');
+                }
+                item.setAttribute('draggable', false); // Disable dragging after checking
+            });
+
+            // 2. Display Score
+            const scoreColor = score === totalLinks ? 'text-safe-green' : (score >= totalLinks * 0.7 ? 'text-yellow-600' : 'text-fake-red');
+            scoreDisplay.innerHTML = `
+                Bạn đã trả lời đúng <span class="${scoreColor} text-4xl">${score}</span> / ${totalLinks} câu!
+            `;
+
+            // 3. Show Results Area and scroll to it
+            resultsArea.classList.remove('hidden');
+            document.getElementById('check-btn').disabled = true;
+            resultsArea.scrollIntoView({ behavior: 'smooth' });
+
+            // 4. Hide original list area since all items are placed
+            linkList.classList.add('hidden');
+        }
+
+        // Custom alert function (replaces window.alert)
+        function alertMessage(message, classes) {
+            const container = document.createElement('div');
+            container.className = `fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50`;
+            container.innerHTML = `
+                <div class="bg-white p-6 rounded-lg shadow-2xl max-w-sm mx-4 text-center transform transition-all scale-100 duration-300">
+                    <div class="p-3 mb-4 rounded-lg ${classes}">
+                        <p class="font-semibold">${message}</p>
+                    </div>
+                    <button id="close-alert" class="px-4 py-2 bg-primary-blue text-white rounded-full hover:bg-blue-600 transition">Đóng</button>
+                </div>
+            `;
+            document.body.appendChild(container);
+
+            document.getElementById('close-alert').onclick = () => {
+                container.remove();
+            };
+        }
+
+        // Initialize the game when the window loads
+        window.onload = initLinks;
+
+    </script>
+</body>
+</html>
